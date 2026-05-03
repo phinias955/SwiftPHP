@@ -1,0 +1,12 @@
+# Environment — NEVER commit credentials
+.env
+
+# Storage — logs and cache are runtime artifacts
+storage/logs/
+storage/cache/
+
+# IDE / OS artifacts
+.idea/
+.vscode/
+*.DS_Store
+Thumbs.db
