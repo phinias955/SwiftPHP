@@ -70,7 +70,8 @@ class Router
                 // Run middleware chain — entry can be a class string or [class, ...args]
                 foreach ($route['middleware'] as $mw) {
                     if (is_array($mw)) {
-                        [$class, ...$args] = $mw;
+                        $class = $mw[0];
+                        $args  = array_slice($mw, 1);
                         $instance = new $class($this->request, $this->response, ...$args);
                     } else {
                         $instance = new $mw($this->request, $this->response);

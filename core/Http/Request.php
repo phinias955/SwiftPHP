@@ -14,7 +14,23 @@ class Request
     public function uri(): string
     {
         $uri = $_SERVER['REQUEST_URI'] ?? '/';
-        return strtok($uri, '?'); // strip query string
+        $uri = strtok($uri, '?') ?: '/';
+
+        // Same prefix as url() / base_path() (APP_URL path, APP_BASE_PATH, or SCRIPT_NAME)
+        $base = \base_path();
+        if ($base !== '' && str_starts_with($uri, $base)) {
+            $uri = substr($uri, strlen($base)) ?: '/';
+        }
+
+        // /index.php or /index.php/foo → / or /foo
+        if (str_starts_with($uri, '/index.php')) {
+            $uri = substr($uri, strlen('/index.php')) ?: '/';
+        }
+        if ($uri === '' || ($uri[0] ?? '') !== '/') {
+            $uri = '/' . ltrim($uri, '/');
+        }
+
+        return $uri === '//' ? '/' : $uri;
     }
 
     public function get(string $key, mixed $default = null): mixed

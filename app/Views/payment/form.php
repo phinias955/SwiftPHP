@@ -75,7 +75,7 @@ async function processPayment() {
     form.append('_csrf', '<?= csrf_token() ?>');
 
     try {
-        const res  = await fetch('/pay/process', { method: 'POST', body: form });
+        const res  = await fetch(<?= json_encode(url('pay/process')) ?>, { method: 'POST', body: form });
         const data = await res.json();
 
         if (data.success) {

@@ -9,7 +9,7 @@
             <div class="alert alert-error"><?= e($error) ?></div>
         <?php endif; ?>
 
-        <form method="POST" action="/register">
+        <form method="POST" action="<?= e(url('register')) ?>">
             <?= csrf_field() ?>
             <?= \Core\Security\Security::honeypotField() ?>
 
@@ -44,7 +44,7 @@
         </form>
 
         <p style="text-align:center;margin-top:1.5rem;font-size:.88rem;color:var(--color-muted);">
-            Already have an account? <a href="/login" style="color:var(--color-primary);font-weight:600;">Sign in</a>
+            Already have an account? <a href="<?= e(url('login')) ?>" style="color:var(--color-primary);font-weight:600;">Sign in</a>
         </p>
     </div>
 </div>

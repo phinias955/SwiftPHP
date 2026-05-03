@@ -8,6 +8,8 @@ use Core\Middleware\RateLimitMiddleware;
 // ── Public Routes ──────────────────────────────────────────────────────────
 
 $router->get('/', fn($req, $res) => $res->view('home'));
+// routes/web.php — add your first route
+
 
 $router->get('/login',  [AuthController::class, 'showLogin']);
 $router->post('/login', [AuthController::class, 'login'], [

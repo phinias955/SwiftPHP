@@ -6,5 +6,5 @@
     <p style="color:var(--color-muted);margin-bottom:32px;">
         The page you're looking for doesn't exist or has been moved.
     </p>
-    <a href="/" class="btn-primary">Go Home</a>
+    <a href="<?= e(url('')) ?>" class="btn-primary">Go Home</a>
 </div>

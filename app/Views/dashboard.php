@@ -12,7 +12,7 @@ $pendingCount = count(Transaction::pending());
 <div class="dashboard-wrap">
     <div class="page-header">
         <h2>Welcome back, <?= e($user['name'] ?? 'User') ?></h2>
-        <a href="/pay" class="btn-primary">+ New Payment</a>
+        <a href="<?= e(url('pay')) ?>" class="btn-primary">+ New Payment</a>
     </div>
 
     <div class="stats-grid">
@@ -33,7 +33,7 @@ $pendingCount = count(Transaction::pending());
     <div class="section-title">Recent Transactions</div>
 
     <?php if (empty($recentTx)): ?>
-        <p class="text-muted">No transactions yet. <a href="/pay">Make your first payment →</a></p>
+        <p class="text-muted">No transactions yet. <a href="<?= e(url('pay')) ?>">Make your first payment →</a></p>
     <?php else: ?>
         <div class="table-wrap">
             <table class="data-table">

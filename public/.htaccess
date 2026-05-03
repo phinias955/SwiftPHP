@@ -1,7 +1,17 @@
 Options -MultiViews -Indexes
-RewriteEngine On
+DirectoryIndex index.php
 
-# Redirect all requests to index.php (except real files/dirs)
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^(.*)$ index.php [QSA,L]
+# Send missing files to the front controller (reliable in subdirectories; no RewriteBase needed)
+<IfModule mod_dir.c>
+    FallbackResource index.php
+</IfModule>
+
+# Fallback when mod_dir is unavailable
+<IfModule !mod_dir.c>
+    <IfModule mod_rewrite.c>
+        RewriteEngine On
+        RewriteCond %{REQUEST_FILENAME} !-f
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteRule ^ index.php [L,QSA]
+    </IfModule>
+</IfModule>

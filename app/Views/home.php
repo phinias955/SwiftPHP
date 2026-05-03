@@ -7,11 +7,11 @@
         <p class="hero-sub">SwiftPHP integrates M-Pesa, Tigo Pesa, Airtel Money, Selcom, AzamPay, and 4 banks — out of the box.</p>
         <div class="hero-actions">
             <?php if (\Core\Auth\Auth::check()): ?>
-                <a href="/pay" class="btn-primary">Make a Payment</a>
-                <a href="/dashboard" class="btn-outline">Dashboard</a>
+                <a href="<?= e(url('pay')) ?>" class="btn-primary">Make a Payment</a>
+                <a href="<?= e(url('dashboard')) ?>" class="btn-outline">Dashboard</a>
             <?php else: ?>
-                <a href="/register" class="btn-primary">Get Started</a>
-                <a href="/login" class="btn-outline">Sign In</a>
+                <a href="<?= e(url('register')) ?>" class="btn-primary">Get Started</a>
+                <a href="<?= e(url('login')) ?>" class="btn-outline">Sign In</a>
             <?php endif; ?>
         </div>
     </div>

@@ -6,21 +6,21 @@
     <title><?= $title ?? 'SwiftPHP App' ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="<?= e(url('css/app.css')) ?>">
 </head>
 <body>
 
 <nav class="navbar">
     <div class="nav-inner">
-        <a href="/" class="logo">Swift<span>PHP</span></a>
+        <a href="<?= e(url('')) ?>" class="logo">Swift<span>PHP</span></a>
         <div class="nav-links">
             <?php if (\Core\Auth\Auth::check()): ?>
-                <a href="/dashboard">Dashboard</a>
-                <a href="/pay">Pay</a>
-                <a href="/logout" class="btn-outline">Logout</a>
+                <a href="<?= e(url('dashboard')) ?>">Dashboard</a>
+                <a href="<?= e(url('pay')) ?>">Pay</a>
+                <a href="<?= e(url('logout')) ?>" class="btn-outline">Logout</a>
             <?php else: ?>
-                <a href="/login">Login</a>
-                <a href="/register" class="btn-primary">Get Started</a>
+                <a href="<?= e(url('login')) ?>">Login</a>
+                <a href="<?= e(url('register')) ?>" class="btn-primary">Get Started</a>
             <?php endif; ?>
         </div>
     </div>
@@ -41,6 +41,6 @@
     <p>Built with <strong>SwiftPHP</strong> &mdash; Made for Tanzania 🇹🇿</p>
 </footer>
 
-<script src="/js/app.js"></script>
+<script src="<?= e(url('js/app.js')) ?>"></script>
 </body>
 </html>

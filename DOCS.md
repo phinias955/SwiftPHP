@@ -1,6 +1,6 @@
 # SwiftPHP — Full Reference Documentation
 
-> Version 3 · PHP 8.1 · Built for Tanzania 🇹🇿
+> PHP 8.1+ · Built for Tanzania 🇹🇿 · This document matches the current framework behaviour (URLs, routing, helpers).
 
 ---
 
@@ -21,6 +21,7 @@
 13. [Helper Functions](#13-helper-functions)
 14. [Error Handling](#14-error-handling)
 15. [Production Checklist](#15-production-checklist)
+16. [URLs, Base Path & Apache](#16-urls-base-path--apache)
 
 ---
 
@@ -52,6 +53,8 @@ Apache example (`httpd-vhosts.conf`):
     </Directory>
 </VirtualHost>
 ```
+
+`AllowOverride All` (or at least `FileInfo`) is required so `public/.htaccess` can set `FallbackResource` / rewrite rules. Without it, keep **`APP_PRETTY_URLS=false`** and rely on `index.php/...` URLs (see [§16](#16-urls-base-path--apache)).
 
 Nginx example:
 ```nginx
@@ -91,6 +94,16 @@ Edit `.env` with your database credentials and API keys (see [Configuration](#2-
 
 Visit `http://localhost` (or your configured domain). You should see the SwiftPHP home page.
 
+### Subdirectories (e.g. `http://localhost/SwiftPHP/public/`)
+
+If the app is **not** the document root (common on shared hosts or default Apache `htdocs`), set `APP_URL` in `.env` to the **full public URL**, including the path:
+
+```ini
+APP_URL=http://localhost/SwiftPHP/public/
+```
+
+Use **`url()` in views** for every link, form `action`, and client-side fetch URL so routes include the correct prefix. See [§16 URLs, Base Path & Apache](#16-urls-base-path--apache) for how `url()`, `APP_PRETTY_URLS`, and Apache interact.
+
 ---
 
 ## 2. Configuration
@@ -103,9 +116,19 @@ The recommended way to store credentials. Never commit `.env` to version control
 APP_NAME="My App"
 APP_ENV=development        # development | production
 APP_DEBUG=true             # set false in production
-APP_URL=http://localhost
+
+# Full site URL (include path if the app lives in a subdirectory)
+APP_URL=http://localhost/SwiftPHP/public/
+
+# false (default) = links like …/public/index.php/login (no mod_rewrite required)
+# true = links like …/public/login (requires Apache/Nginx to route those to index.php)
+APP_PRETTY_URLS=false
+
+# Optional: only if SCRIPT_NAME is wrong and auto-detection fails
+# APP_BASE_PATH=/SwiftPHP/public
 
 DB_HOST=localhost
+DB_PORT=3306
 DB_DATABASE=swiftphp_db
 DB_USERNAME=root
 DB_PASSWORD=
@@ -125,26 +148,32 @@ $debug = env('APP_DEBUG', false); // second arg is the default
 
 ### 2.2 config/app.php
 
+Values are read from `$_ENV` (populated from `.env` in `public/index.php` before config is loaded):
+
 ```php
 return [
-    'name'     => env('APP_NAME', 'SwiftPHP App'),
-    'env'      => env('APP_ENV', 'production'),
-    'debug'    => env('APP_DEBUG', false),
-    'url'      => env('APP_URL', 'http://localhost'),
-    'timezone' => 'Africa/Dar_es_Salaam',
-    'locale'   => 'en',
+    'name'     => $_ENV['APP_NAME']     ?? 'SwiftPHP App',
+    'env'      => $_ENV['APP_ENV']      ?? 'production',
+    'debug'    => filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN),
+    'url'      => $_ENV['APP_URL']      ?? 'http://localhost',
+    'key'      => $_ENV['APP_KEY']      ?? '',
+    'timezone' => $_ENV['APP_TIMEZONE'] ?? 'Africa/Dar_es_Salaam',
+    'locale'   => $_ENV['APP_LOCALE']   ?? 'en',
 ];
 ```
+
+In application code, prefer the global `env('KEY', $default)` helper (see [§13](#13-helper-functions)) for optional reads.
 
 ### 2.3 config/database.php
 
 ```php
 return [
-    'host'     => env('DB_HOST',     'localhost'),
-    'database' => env('DB_DATABASE', 'swiftphp_db'),
-    'username' => env('DB_USERNAME', 'root'),
-    'password' => env('DB_PASSWORD', ''),
-    'charset'  => 'utf8mb4',
+    'host'     => $_ENV['DB_HOST']     ?? 'localhost',
+    'port'     => $_ENV['DB_PORT']     ?? '3306',
+    'database' => $_ENV['DB_DATABASE'] ?? '',
+    'username' => $_ENV['DB_USERNAME'] ?? '',
+    'password' => $_ENV['DB_PASSWORD'] ?? '',
+    'charset'  => $_ENV['DB_CHARSET']  ?? 'utf8mb4',
 ];
 ```
 
@@ -205,7 +234,7 @@ SwiftPHP/
 │
 ├── public/                     ← Web root (point server here)
 │   ├── index.php               ← Bootstrap entry point
-│   ├── .htaccess               ← Clean URL rewriting
+│   ├── .htaccess               ← FallbackResource + mod_rewrite fallback
 │   ├── css/app.css
 │   └── js/app.js
 │
@@ -233,6 +262,8 @@ Example: class `App\Controllers\OrderController` must live at `app/Controllers/O
 ## 4. Routing
 
 All routes are registered in `routes/web.php`. The router instance `$router` is injected automatically.
+
+Routes are defined as **logical paths** (e.g. `/login`, `/pay/process`). They never include `index.php` in the route definition. The `Request` object normalizes the incoming HTTP URI (including subdirectory and front-controller prefixes) before matching — see [§16](#16-urls-base-path--apache).
 
 ### 4.1 Basic Routes
 
@@ -413,7 +444,7 @@ All methods below are available in every controller via `$this`:
 |--------|-------------|
 | `$this->view(string $template, array $data = [])` | Render a view wrapped in the layout |
 | `$this->json(mixed $data, int $status = 200)` | Send a JSON response and exit |
-| `$this->redirect(string $url)` | HTTP redirect and exit |
+| `$this->redirect(string $url)` | HTTP redirect and exit. Same-host paths starting with `/` (but not `//`) are rewritten with `url()` so subdirectories and `index.php` routing work. |
 | `$this->validate(array $rules)` | Validate request input, returns `$errors` array |
 | `$this->auth()` | Returns the currently logged-in user array or `null` |
 | `$this->abort(int $code, string $message)` | Send error response and exit |
@@ -493,13 +524,13 @@ Views live in `app/Views/`. Create a `.php` file in the relevant subfolder.
         <div class="card">
             <h3><?= e($product['name']) ?></h3>
             <p><?= tzs((float) $product['price']) ?></p>
-            <a href="/products/<?= e($product['id']) ?>">View</a>
+            <a href="<?= e(url('products/' . $product['id'])) ?>">View</a>
         </div>
     <?php endforeach; ?>
 </div>
 ```
 
-> **Always use `e()` when outputting any user-supplied data** to prevent XSS. See [Security](#9-security).
+> **Always use `e()` when outputting any user-supplied data** to prevent XSS. **Use `url()` for every internal link and form action** so the app works in a subdirectory and with or without URL rewriting. See [§13](#13-helper-functions) and [§16](#16-urls-base-path--apache).
 
 ### 6.2 The Master Layout
 
@@ -536,7 +567,7 @@ Set a flash message in a controller (survives one redirect):
 
 ```php
 flash('success', 'Your order has been placed!');
-$this->redirect('/orders');
+$this->redirect('/orders');   // same-host paths are passed through url() automatically
 ```
 
 Read it in the view (or the layout reads it automatically):
@@ -554,7 +585,7 @@ Flash message types used by the layout: `success`, `error`.
 Every HTML form that submits via POST must include the CSRF token. Omitting it will result in a `403` response.
 
 ```php
-<form method="POST" action="/products">
+<form method="POST" action="<?= e(url('products')) ?>">
     <?= csrf_field() ?>
     <!-- your fields -->
     <button type="submit">Save</button>
@@ -1435,6 +1466,8 @@ Payment providers POST to your callback URLs when a transaction completes. The f
 
 > All callback URLs must be **HTTPS** in production.
 
+> **Path prefix:** Replace `https://yourdomain.com` with your real origin. If the app is in a subdirectory and/or you use default `APP_PRETTY_URLS=false`, the provider must POST to URLs that reach `index.php`, e.g. `https://yourdomain.com/SwiftPHP/public/index.php/callback/mpesa`. You can copy the exact path from `<?= url('callback/mpesa') ?>` in a temporary view or from your browser’s address bar after navigating to a route.
+
 ### 11.6 Full Payment Flow Example
 
 ```php
@@ -1528,7 +1561,7 @@ $this->response->view('products/index', ['products' => $products]);
 $this->response->json(['ok' => true]);
 $this->response->json(['error' => 'not found'], 404);
 
-// Redirect
+// Redirect (same-host `/path` values are normalized with url() — see §16)
 $this->response->redirect('/dashboard');
 $this->response->redirect('/login', 301);   // permanent redirect
 
@@ -1552,14 +1585,43 @@ $this->response->download('/path/to/file.pdf', 'invoice.pdf');
 
 These functions are globally available (no `use` statement needed).
 
-### url()
+### base_path()
 
-Generate a full URL from a path.
+Returns the URL path prefix of the application (no trailing slash), or an empty string when the app is at the domain root.
+
+Resolution order:
+
+1. `APP_BASE_PATH` in `.env` (if set), e.g. `/SwiftPHP/public`
+2. Else the path component of `APP_URL` (if it is not `/` alone)
+3. Else `dirname($_SERVER['SCRIPT_NAME'])` (typical: directory containing `index.php`)
 
 ```php
-url('/dashboard')     // http://localhost/dashboard
-url('/')              // http://localhost/
-url()                 // http://localhost/
+base_path();   // e.g. "/SwiftPHP/public" or ""
+```
+
+### url()
+
+Builds a **root-relative** URL for routes and static files under `public/`.
+
+- **Routes (default):** With `APP_PRETTY_URLS=false` (default), links use the front controller so Apache does not need mod_rewrite for every path:  
+  `url('login')` → `/SwiftPHP/public/index.php/login`  
+  `url('pay/process')` → `/SwiftPHP/public/index.php/pay/process`
+- **Pretty URLs:** With `APP_PRETTY_URLS=true`, the same calls omit `index.php` (your server must route `/SwiftPHP/public/login` to `index.php`).
+- **Home:** `url('')` → `/SwiftPHP/public/` (or `/` at site root).
+- **Static assets** (extension `.css`, `.js`, images, fonts, `.map`, etc.): served directly, never through `index.php`:  
+  `url('css/app.css')` → `/SwiftPHP/public/css/app.css`
+
+Always output with `e()` in HTML attributes:
+
+```php
+<a href="<?= e(url('dashboard')) ?>">Dashboard</a>
+<form action="<?= e(url('login')) ?>" method="POST">
+```
+
+In JavaScript, inject a safe string from PHP:
+
+```php
+const endpoint = <?= json_encode(url('pay/process')) ?>;
 ```
 
 ### e()
@@ -1649,7 +1711,7 @@ When no route matches, the router renders `app/Views/errors/404.php` (wrapped in
 <div class="error-page">
     <h1>404</h1>
     <p>That page doesn't exist.</p>
-    <a href="/">Go Home</a>
+    <a href="<?= e(url('')) ?>">Go Home</a>
 </div>
 ```
 
@@ -1672,12 +1734,7 @@ if ($user['role'] !== 'admin') {
 
 **Development** (`APP_DEBUG=true`): Real database and PHP errors are displayed.
 
-**Production** (`APP_DEBUG=false`): Generic safe messages are shown; real errors are written to `storage/logs/`.
-
-```php
-// config/app.php
-'debug' => env('APP_DEBUG', false),  // always false in production
-```
+**Production** (`APP_DEBUG=false`): Generic safe messages are shown; real errors are written to `storage/logs/`. The `debug` flag in `config/app.php` uses `filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOLEAN)`.
 
 ### 14.4 Payment Logs
 
@@ -1708,7 +1765,8 @@ Go through every item before going live.
 ### 15.2 Web Server
 
 - [ ] Document root points to `public/` only
-- [ ] `mod_rewrite` enabled (Apache) or `try_files` configured (Nginx)
+- [ ] Apache: `AllowOverride` includes `FileInfo` (or `All`) for the `public/` directory so `public/.htaccess` is applied; `mod_dir` and/or `mod_rewrite` enabled as needed
+- [ ] Nginx: `try_files` routes non-file requests to `index.php` (see [§1](#1-requirements--installation))
 - [ ] HTTPS enabled (Let's Encrypt / paid cert)
 - [ ] PHP 8.1+ installed with: `pdo_mysql`, `openssl`, `curl`, `fileinfo`, `mbstring`
 
@@ -1723,7 +1781,8 @@ Go through every item before going live.
 - [ ] All payment API keys are real (not sandbox) values set in `.env`
 - [ ] `azampay.sandbox` is `false`
 - [ ] Callback URLs updated to production `https://` domain in each gateway's dashboard
-- [ ] Callback URLs match exactly: `https://yourdomain.com/callback/{provider}`
+- [ ] Callback URLs in each provider dashboard match your live routes. If `APP_PRETTY_URLS=false`, use the **`index.php`** form, e.g. `https://yourdomain.com/callback/mpesa` → often `https://yourdomain.com/SwiftPHP/public/index.php/callback/mpesa` when the app is in a subdirectory.
+- [ ] If `APP_PRETTY_URLS=true`, you may register `https://yourdomain.com/callback/{provider}` (or your real path prefix) **only** if the server forwards those URLs to `index.php`
 
 ### 15.5 Security
 
@@ -1772,6 +1831,74 @@ Payment and security logs grow daily. Add rotation:
 
 ---
 
+## 16. URLs, Base Path & Apache
+
+This section explains how SwiftPHP builds links and how the server must deliver requests to `public/index.php`.
+
+### 16.1 Why hardcoded paths break
+
+If you write `href="/login"`, the browser goes to `https://host/login` — **not** to your app when it lives under `https://host/SwiftPHP/public/`. Always use **`url('login')`** (and `e()` in attributes).
+
+### 16.2 `base_path()` and `APP_URL`
+
+`base_path()` is the URL segment **before** the route (e.g. `/SwiftPHP/public`). It is used by both `url()` and `Request::uri()` so routing and links stay aligned.
+
+It is resolved in this order:
+
+1. **`APP_BASE_PATH`** in `.env` (optional manual override).
+2. **`APP_URL`** — if the URL contains a path (not just `http://localhost`), that path is used, e.g. `APP_URL=http://localhost/SwiftPHP/public/` → `/SwiftPHP/public`.
+3. Otherwise **`dirname(SCRIPT_NAME)`** (usual when the web server reports `SCRIPT_NAME` as `/SwiftPHP/public/index.php`).
+
+Set **`APP_URL`** to the full public base URL of the site, including any subdirectory.
+
+### 16.3 `url()` — front controller vs pretty URLs
+
+| `APP_PRETTY_URLS` | Example `url('login')` (app under `/SwiftPHP/public`) |
+|-------------------|--------------------------------------------------------|
+| `false` (default) | `/SwiftPHP/public/index.php/login` |
+| `true` | `/SwiftPHP/public/login` |
+
+Default **`false`** avoids Apache **404** on hosts where `.htaccess` rewrite / `FallbackResource` is not applied (e.g. `AllowOverride None`). PHP still receives the path after `index.php` via **PATH_INFO**.
+
+Static files (`css/app.css`, `js/app.js`, images, fonts, …) **never** include `index.php` in the generated URL.
+
+### 16.4 `Request::uri()` and the router
+
+The router matches routes like `/login` and `/pay/process`. `Request::uri()`:
+
+1. Takes `REQUEST_URI` (without query string).
+2. Strips **`base_path()`** if the URI starts with it.
+3. Normalises a leading `/index.php` segment so `/SwiftPHP/public/index.php/login` becomes `/login` for matching.
+
+Route definitions in `routes/web.php` stay **without** `index.php`.
+
+### 16.5 `public/.htaccess`
+
+The shipped `.htaccess` uses:
+
+- **`FallbackResource index.php`** (Apache `mod_dir`) so missing files are passed to the front controller when overrides are allowed.
+- A **`mod_rewrite`** block when `mod_dir` is unavailable.
+
+If you still get Apache’s plain “Not Found” for pretty URLs, either enable overrides / modules or keep **`APP_PRETTY_URLS=false`** and use the generated **`index.php/...`** links.
+
+### 16.6 Nginx
+
+Point `root` at the `public/` directory and forward non-file requests to `index.php`, for example:
+
+```nginx
+location / {
+    try_files $uri $uri/ /index.php?$query_string;
+}
+```
+
+If the app is only exposed under a sub-path, mirror that path in `location` and in `APP_URL`, or mount the vhost `root` directly to `public/` and use a dedicated hostname — see your distribution’s “PHP subdirectory” examples. **`url()`** still generates correct links as long as `APP_URL` matches how users reach the site.
+
+### 16.7 Redirects from PHP
+
+`Core\Http\Response::redirect()` prepends the same rules as `url()` for same-host paths starting with `/` (but not `//`), so `$this->redirect('/dashboard')` works from controllers and middleware.
+
+---
+
 ## Appendix — Quick Reference Card
 
 ### Routing
@@ -1788,7 +1915,7 @@ $router->delete('/path', handler, [middleware]);
 ```php
 $this->view('template', $data);
 $this->json($data, $status);
-$this->redirect('/url');
+$this->redirect('/url');   // same-host /path → passed through url()
 $this->validate(['field' => 'required|min:3|max:100|email|numeric']);
 $this->auth();            // current user
 $this->abort(404, 'msg');
@@ -1850,7 +1977,8 @@ Security::log($event, $context);
 ### Helpers
 
 ```php
-url('/path')
+base_path();           // URL prefix, e.g. "/SwiftPHP/public"
+url('path');           // root-relative URL (see §16)
 e($string)
 csrf_token()   csrf_field()
 old('field', $default)

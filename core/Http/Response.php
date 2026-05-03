@@ -15,6 +15,9 @@ class Response
 
     public function redirect(string $url, int $code = 302): void
     {
+        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            $url = \url(ltrim($url, '/'));
+        }
         http_response_code($code);
         header("Location: $url");
         exit;
