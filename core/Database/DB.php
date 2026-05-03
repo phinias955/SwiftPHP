@@ -35,6 +35,12 @@ class DB
         return self::$connection;
     }
 
+    /** Close the singleton (e.g. after CLI migrate changes PDO attributes). */
+    public static function disconnect(): void
+    {
+        self::$connection = null;
+    }
+
     public static function query(string $sql, array $bindings = []): array
     {
         $stmt = self::connect()->prepare($sql);

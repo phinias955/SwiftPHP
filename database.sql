@@ -1,5 +1,13 @@
 -- SwiftPHP Database Setup
--- Run this in your MySQL/MariaDB client
+--
+-- Option A — Laravel-style CLI (recommended after first .env setup):
+--   php swift migrate
+--   (Creates tables from database/migrations/*.sql and records them in `migrations`.)
+--
+-- Option B — Manual import (creates database + tables in one file):
+--   mysql -u root -p < database.sql
+--
+-- Align DB name: this file uses swiftphp_db; set DB_DATABASE in .env to match or edit below.
 
 CREATE DATABASE IF NOT EXISTS swiftphp_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE swiftphp_db;

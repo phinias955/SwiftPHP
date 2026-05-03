@@ -22,6 +22,7 @@
 14. [Error Handling](#14-error-handling)
 15. [Production Checklist](#15-production-checklist)
 16. [URLs, Base Path & Apache](#16-urls-base-path--apache)
+17. [CLI (`swift`) — migrations & users](#17-cli-swift--migrations--users)
 
 ---
 
@@ -78,8 +79,16 @@ server {
 
 **Step 2 — Create the database**
 
+Either import the bundled SQL (creates `swiftphp_db` unless you edit the file — keep `DB_DATABASE` in `.env` aligned):
+
 ```bash
 mysql -u root -p < database.sql
+```
+
+Or create an **empty** database matching `DB_DATABASE`, configure `.env`, then run migrations from the project root (see [§17](#17-cli-swift--migrations--users)):
+
+```bash
+php swift migrate
 ```
 
 **Step 3 — Configure the environment**
@@ -231,6 +240,10 @@ SwiftPHP/
 │
 ├── routes/
 │   └── web.php                 ← All application routes
+│
+├── swift                       ← CLI entrypoint (php swift …)
+├── database/
+│   └── migrations/             ← SQL migration files (*.sql)
 │
 ├── public/                     ← Web root (point server here)
 │   ├── index.php               ← Bootstrap entry point
@@ -726,42 +739,25 @@ try {
 }
 ```
 
-### 7.5 Database Schema
+### 7.5 Database schema & migrations
 
-Run `database.sql` once to create all tables:
+SwiftPHP does not ship Composer or Laravel’s `artisan`. Instead you use the **`swift`** CLI (plain PHP) and SQL files under `database/migrations/`.
 
-```sql
--- Users
-CREATE TABLE users (
-    id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name                VARCHAR(120) NOT NULL,
-    email               VARCHAR(180) NOT NULL UNIQUE,
-    password            VARCHAR(255) NOT NULL,
-    role                ENUM('user','admin') DEFAULT 'user',
-    reset_token         VARCHAR(100) NULL,
-    reset_token_expires DATETIME NULL,
-    created_at          DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at          DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+**1. Create an empty database** in MySQL/MariaDB whose name matches `DB_DATABASE` in `.env` (and set `DB_USERNAME` / `DB_PASSWORD`).
 
--- Transactions
-CREATE TABLE transactions (
-    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    reference        VARCHAR(60) NOT NULL UNIQUE,
-    user_id          INT UNSIGNED NULL,
-    phone            VARCHAR(20) NULL,
-    bank_account     VARCHAR(50) NULL,
-    amount           DECIMAL(12,2) NOT NULL,
-    currency         VARCHAR(5) DEFAULT 'TZS',
-    provider         VARCHAR(20) NULL,
-    gateway_type     ENUM('mobile','bank','aggregator') DEFAULT 'mobile',
-    status           ENUM('pending','processing','completed','failed','refunded') DEFAULT 'pending',
-    gateway_response JSON NULL,
-    created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-);
+**2. Apply migrations** from the project root:
+
+```bash
+php swift migrate
+php swift migrate:status
 ```
+
+- `migrate` runs every `*.sql` file in `database/migrations/` **in ascending filename order**, skipping files already recorded in the `migrations` table (same idea as Laravel’s `migrations` table).
+- Add a new file such as `2025_02_01_000001_add_column_to_users.sql` for future changes; run `php swift migrate` again to apply only pending files.
+
+**3. Alternative — one-shot import:** you can still run the bundled `database.sql` in the MySQL client (`CREATE DATABASE` + `USE` + tables). If you do that, you do **not** need `php swift migrate` unless you later add migration files and want them tracked (in that case create the `migrations` table manually or run migrate once after aligning state).
+
+The canonical table definitions for a fresh install live in `database/migrations/2025_01_01_000001_create_app_tables.sql` (users, transactions, sessions). See also [§17 CLI (`swift`)](#17-cli-swift--migrations--users) for the full command list.
 
 ---
 
@@ -769,7 +765,21 @@ CREATE TABLE transactions (
 
 Authentication is handled by `Core\Auth\Auth`. Sessions are secured automatically at boot.
 
-### 8.1 Registering a User
+### 8.1 Creating users
+
+You can create accounts in three ways:
+
+| Method | When to use |
+|--------|-------------|
+| **Web registration** | Visitors use `/register` (POST). Same validation as below. |
+| **CLI** | Servers, CI, or local dev: `php swift user:create …` ([§17](#17-cli-swift--migrations--users)). |
+| **From code** | Seeders, tests, or admin tools: `Auth::register([...])` (see below). |
+
+**Password rules** (web + CLI): minimum 8 characters, at least one uppercase letter, one lowercase letter, and one digit (`Security::validatePassword()`).
+
+**Admin role:** the web form registers `role = user` by default. From the CLI, append `--admin` to make the first operator account. In code, insert then `UPDATE users SET role = 'admin' WHERE email = ?` or extend your own seeder.
+
+### 8.2 Registering a user in PHP
 
 ```php
 use Core\Auth\Auth;
@@ -789,7 +799,7 @@ if ($success) {
 
 Passwords are hashed with `PASSWORD_BCRYPT`. Plain text is never stored.
 
-### 8.2 Logging In
+### 8.3 Logging In
 
 ```php
 $loggedIn = Auth::attempt('amina@example.com', 'SecurePass1');
@@ -802,7 +812,7 @@ if ($loggedIn) {
 }
 ```
 
-### 8.3 Checking Authentication
+### 8.4 Checking Authentication
 
 ```php
 Auth::check();  // bool — true if user is logged in
@@ -813,7 +823,7 @@ Auth::user();   // array|null — full user row (without password)
 Auth::id();     // int|null — shortcut for Auth::user()['id']
 ```
 
-### 8.4 Protecting Routes
+### 8.5 Protecting Routes
 
 Add `AuthMiddleware::class` to any route. Unauthenticated visitors are redirected to `/login`.
 
@@ -833,14 +843,14 @@ if (!Auth::check()) {
 }
 ```
 
-### 8.5 Logging Out
+### 8.6 Logging Out
 
 ```php
 Auth::logout(); // destroys session, clears all auth data
 $this->redirect('/login');
 ```
 
-### 8.6 Password Reset Tokens
+### 8.7 Password Reset Tokens
 
 ```php
 // Generate a token (store / email it to the user)
@@ -852,7 +862,7 @@ $ok = Auth::resetPassword($token, 'NewSecurePass1');
 // Token expires after 1 hour automatically
 ```
 
-### 8.7 Brute-Force Protection
+### 8.8 Brute-Force Protection
 
 ```php
 use Core\Security\Security;
@@ -1899,6 +1909,70 @@ If the app is only exposed under a sub-path, mirror that path in `location` and 
 
 ---
 
+## 17. CLI (`swift`) — migrations & users
+
+SwiftPHP ships a small command-line entrypoint at the **project root**: `swift` (run with `php swift …`). It is intentionally similar to Laravel’s `php artisan` workflow, but implemented in plain PHP with **no Composer** requirement.
+
+All commands assume:
+
+- You are in the project directory (next to `public/`).
+- `.env` exists and `DB_*` credentials point at a **real database** (create an empty schema first; `swift migrate` does not run `CREATE DATABASE`).
+
+### 17.1 Command reference
+
+| Command | Purpose |
+|---------|---------|
+| `php swift help` | Show usage. |
+| `php swift migrate` | Run any pending `*.sql` files in `database/migrations/` in alphabetical order; record each filename in the `migrations` table. |
+| `php swift migrate:status` | List applied migrations (batch + timestamp). |
+| `php swift user:create <name> <email> <password> [--admin]` | Insert a user via `Auth::register()`; optional `--admin` sets `role` to `admin`. |
+
+Examples:
+
+```bash
+cd /path/to/SwiftPHP
+
+php swift migrate
+php swift migrate:status
+
+php swift user:create "Amina Juma" amina@example.com SecurePass1
+php swift user:create "Admin" ops@example.com SecurePass1 --admin
+```
+
+### 17.2 How migrations work
+
+1. On first `migrate`, SwiftPHP creates a **`migrations`** table (if missing) with columns: `id`, `migration` (filename), `batch`, `run_at`.
+2. Every `*.sql` file under `database/migrations/` is considered. Files whose basename already exists in `migrations` are **skipped**.
+3. Each new file is executed as **raw SQL** (multi-statement files are supported). Line comments starting with `--` are stripped before execution.
+4. After a successful run, a row is inserted so the same file never runs twice.
+
+Add a new migration by adding a new file with a **sortable name** (timestamp prefix recommended), e.g. `2025_06_01_000001_add_invoice_table.sql`, then run `php swift migrate` again.
+
+### 17.3 Creating users from the CLI
+
+`user:create` uses the same whitelist as the web layer (`name`, `email`, `password`) and the same password policy as `Security::validatePassword()` (length + upper + lower + digit). Duplicate emails exit with an error.
+
+After a normal user is created, they can log in at your app’s `/login` route (see [§8](#8-authentication)).
+
+### 17.4 Laravel comparison
+
+| Laravel | SwiftPHP |
+|---------|----------|
+| `php artisan migrate` | `php swift migrate` |
+| `php artisan migrate:status` | `php swift migrate:status` |
+| `php artisan db:seed` / tinker | No built-in seeder runner — use `user:create` or a one-off PHP script that boots `ROOT_PATH` like `swift` does. |
+
+### 17.5 Executable shortcut (optional)
+
+On Linux/macOS you can mark the file executable and run `./swift help` after fixing line endings if needed:
+
+```bash
+chmod +x swift
+./swift migrate
+```
+
+---
+
 ## Appendix — Quick Reference Card
 
 ### Routing
@@ -1972,6 +2046,15 @@ Security::encrypt($data, $key);
 Security::decrypt($encoded, $key);
 Security::honeypotField();   Security::isBot();
 Security::log($event, $context);
+```
+
+### CLI (`swift`)
+
+```bash
+php swift help
+php swift migrate
+php swift migrate:status
+php swift user:create "Name" email@example.com Password1 --admin
 ```
 
 ### Helpers
